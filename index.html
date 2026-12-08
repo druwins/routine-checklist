@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#FAF7F2" />
+  <meta name="description" content="Daily bedtime and school-morning routine checklist with can't-miss reminders for watch, medicine, lunch, and outfit." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Routine" />
+  <title>School Routine Tracker</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <a href="#mainContent" class="skip-link">Skip to routine checklists</a>
+
+  <div class="app-shell">
+    <!-- Compact Mobile-First Header -->
+    <header class="card header-card print-card">
+      <!-- Slim Top Bar: Title + Small Mode Toggle + Expand Toggle -->
+      <div class="top-bar">
+        <div class="top-bar-title">
+          <h1 id="appHeading" class="app-title">Morning Routine</h1>
+          <div class="top-bar-meta">
+            <span id="liveClockPill" class="clock-text" aria-label="Current local time"></span>
+            <span id="bathIndicatorChip" class="bath-chip hidden">🛁 Bath</span>
+          </div>
+        </div>
+
+        <div class="top-bar-controls no-print">
+          <div class="mini-mode-switch" role="group" aria-label="Switch between Morning and Bedtime routine">
+            <button
+              type="button"
+              id="modeMorningBtn"
+              class="mini-mode-btn mini-mode-morning"
+              aria-pressed="true"
+              aria-label="Morning routine"
+            >
+              <span aria-hidden="true">☀️</span>
+              <span class="mini-mode-label">AM</span>
+            </button>
+            <button
+              type="button"
+              id="modeBedtimeBtn"
+              class="mini-mode-btn mini-mode-bedtime"
+              aria-pressed="false"
+              aria-label="Bedtime routine"
+            >
+              <span aria-hidden="true">🌙</span>
+              <span class="mini-mode-label">PM</span>
+            </button>
+          </div>
+
+          <button
+            type="button"
+            id="toggleExtrasBtn"
+            class="expand-btn"
+            aria-expanded="false"
+            aria-controls="headerExtrasPanel"
+          >
+            <span id="reminderStatusDot" class="status-dot" aria-hidden="true"></span>
+            <span class="expand-btn-text">More</span>
+            <span id="expandChevron" class="expand-chevron" aria-hidden="true">▾</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Past-Day Review Strip (only visible when viewing an earlier day) -->
+      <div id="pastDayBanner" class="past-day-banner hidden no-print">
+        <span id="pastDayText"></span>
+        <button type="button" id="jumpTodayBtn" class="text-link">Back to Today</button>
+      </div>
+
+      <!-- Collapsible Drawer: Date, Stats, History & Controls -->
+      <div id="headerExtrasPanel" class="extras-panel hidden no-print">
+        <div class="extras-top">
+          <p id="currentDateDisplay" class="date-subtitle"></p>
+          <div class="stats-row">
+            <div class="stat-badge">
+              <span class="stat-emoji" aria-hidden="true">🔥</span>
+              <div>
+                <div class="stat-label">Streak</div>
+                <div id="streakDisplay" class="stat-value">0 days</div>
+              </div>
+            </div>
+            <div class="stat-badge">
+              <span class="stat-emoji" aria-hidden="true">⭐</span>
+              <div>
+                <div class="stat-label">7-Day Score</div>
+                <div id="weekSummaryDisplay" class="stat-value">0 / 7</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="extras-actions">
+          <button type="button" id="bathToggleBtn" class="btn btn-bath" aria-pressed="false">
+            <span aria-hidden="true">🛁</span>
+            <span>Bath Night</span>
+            <span id="bathBadge" class="mini-badge">OFF</span>
+          </button>
+          <button type="button" id="openRemindersBtn" class="btn btn-soft">
+            <span aria-hidden="true">🔔</span>
+            <span>Reminders</span>
+          </button>
+          <button type="button" id="openCustomizeBtn" class="btn btn-soft">
+            <span aria-hidden="true">✏️</span>
+            <span>Customize</span>
+          </button>
+          <button type="button" id="installAppBtn" class="btn btn-install hidden">
+            <span aria-hidden="true">📲</span>
+            <span>Install App</span>
+          </button>
+          <button type="button" id="printBtn" class="btn btn-soft">
+            <span aria-hidden="true">🖨️</span>
+            <span>Print</span>
+          </button>
+          <button type="button" id="resetTodayBtn" class="btn btn-danger-soft">
+            <span aria-hidden="true">↺</span>
+            <span id="resetBtnLabel">Reset Morning</span>
+          </button>
+        </div>
+
+        <div class="history-section">
+          <div class="history-header">
+            <span class="history-label">Past 7 Days (Tap to review or edit)</span>
+          </div>
+          <div id="historyStrip" class="history-strip"></div>
+        </div>
+      </div>
+
+      <!-- Next Schedule Item & Anchor Countdown -->
+      <div id="scheduleBanner" class="schedule-banner" aria-live="polite">
+        <div class="schedule-banner-main">
+          <button
+            type="button"
+            id="nextStepCheckBtn"
+            class="next-check-btn hidden"
+            aria-label="Check off next item"
+          >
+            <svg class="check-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+            </svg>
+          </button>
+          <span id="scheduleBannerIcon" class="schedule-banner-icon" aria-hidden="true">⏰</span>
+          <div class="schedule-banner-copy">
+            <p id="scheduleBannerTitle" class="schedule-banner-title"></p>
+            <p id="scheduleBannerSub" class="schedule-banner-sub"></p>
+          </div>
+        </div>
+        <div id="scheduleBannerPill" class="schedule-banner-pill"></div>
+      </div>
+
+      <!-- Can't-Miss Quick Check Strip -->
+      <section class="must-do-panel" aria-labelledby="mustDoHeading">
+        <div class="must-do-header">
+          <div class="must-do-title-wrap">
+            <span class="must-do-star" aria-hidden="true">⚡</span>
+            <h2 id="mustDoHeading" class="must-do-heading">Morning Can't-Miss</h2>
+          </div>
+          <span id="mustDoSummary" class="must-do-summary">0 / 2</span>
+        </div>
+        <div id="mustDoGrid" class="must-do-grid"></div>
+      </section>
+    </header>
+
+    <!-- Main Routines Grid -->
+    <main id="mainContent" tabindex="-1">
+      <div id="routinesGrid" class="routines-grid print-grid">
+        <!-- Bedtime Routine Card -->
+        <section id="bedtimeCard" aria-labelledby="bedtimeHeading" class="card routine-card print-card">
+          <div>
+            <div class="routine-card-header">
+              <div class="routine-title-block">
+                <div class="routine-icon routine-icon-evening" aria-hidden="true">🌙</div>
+                <div>
+                  <h2 id="bedtimeHeading" class="routine-heading">School-Night Routine</h2>
+                  <p id="bedtimeWindow" class="routine-window">Head upstairs 7:00 PM · Lights out 7:45 PM</p>
+                </div>
+              </div>
+              <span id="bedtimeCountBadge" class="count-badge count-badge-evening">0 / 10</span>
+            </div>
+
+            <div class="progress-row">
+              <div class="progress-track" aria-hidden="true">
+                <div id="bedtimeProgressBar" class="progress-fill progress-evening" style="width: 0%;"></div>
+              </div>
+              <button type="button" id="bedtimeHideDoneBtn" class="hide-done-btn no-print" aria-pressed="false">
+                Hide done
+              </button>
+            </div>
+
+            <div id="bedtimeCompleteBanner" class="complete-banner complete-evening hidden" role="status">
+              <span class="complete-emoji" aria-hidden="true">🌟</span>
+              <div>
+                <p id="bedtimeCompleteTitle" class="complete-title">Bedtime Routine Complete! Sweet dreams!</p>
+                <p class="complete-sub">Outfit laid out, lunch prepped, devices charging, and ready for tomorrow.</p>
+              </div>
+            </div>
+
+            <ul id="bedtimeList" class="task-list" role="list"></ul>
+          </div>
+        </section>
+
+        <!-- Morning Routine Card -->
+        <section id="morningCard" aria-labelledby="morningHeading" class="card routine-card print-card">
+          <div>
+            <div class="routine-card-header">
+              <div class="routine-title-block">
+                <div class="routine-icon routine-icon-morning" aria-hidden="true">☀️</div>
+                <div>
+                  <h2 id="morningHeading" class="routine-heading">School-Morning Routine</h2>
+                  <p id="morningWindow" class="routine-window">Wake up 6:00 AM · Out the door 6:50 AM</p>
+                </div>
+              </div>
+              <span id="morningCountBadge" class="count-badge count-badge-morning">0 / 9</span>
+            </div>
+
+            <div class="progress-row">
+              <div class="progress-track" aria-hidden="true">
+                <div id="morningProgressBar" class="progress-fill progress-morning" style="width: 0%;"></div>
+              </div>
+              <button type="button" id="morningHideDoneBtn" class="hide-done-btn no-print" aria-pressed="false">
+                Hide done
+              </button>
+            </div>
+
+            <div id="morningCompleteBanner" class="complete-banner complete-success hidden" role="status">
+              <span class="complete-emoji" aria-hidden="true">🚀</span>
+              <div>
+                <p id="morningCompleteTitle" class="complete-title">Morning Routine Complete! Ready to roll!</p>
+                <p class="complete-sub">Watch on, medicine taken, lunch packed — out the door on time!</p>
+              </div>
+            </div>
+
+            <ul id="morningList" class="task-list" role="list"></ul>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer class="app-footer no-print">
+      <p>Saved privately on this device. Works offline once installed to your home screen.</p>
+    </footer>
+  </div>
+
+  <!-- Customize Routine Modal Dialog -->
+  <dialog id="customizeDialog" closedby="any" aria-labelledby="customizeTitle" class="app-dialog">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <div>
+          <h1 id="customizeTitle" class="dialog-title">Customize Routine</h1>
+          <p class="dialog-subtitle">Edit name, anchor times, and checklist tasks anytime.</p>
+        </div>
+        <button type="button" id="closeCustomizeBtn" class="icon-close-btn" aria-label="Close customize dialog">✕</button>
+      </div>
+
+      <div class="dialog-tabs" role="tablist" aria-label="Customize sections">
+        <button type="button" role="tab" id="tabGeneral" aria-selected="true" aria-controls="panelGeneral" class="tab-btn">
+          Name &amp; Times
+        </button>
+        <button type="button" role="tab" id="tabBedtime" aria-selected="false" aria-controls="panelBedtime" class="tab-btn">
+          🌙 Bedtime Tasks
+        </button>
+        <button type="button" role="tab" id="tabMorning" aria-selected="false" aria-controls="panelMorning" class="tab-btn">
+          ☀️ Morning Tasks
+        </button>
+      </div>
+
+      <div class="dialog-body">
+        <!-- Panel 1: Name & Anchor Times -->
+        <div id="panelGeneral" role="tabpanel" aria-labelledby="tabGeneral" class="tab-panel">
+          <div class="form-grid">
+            <div class="field field-full">
+              <label for="childNameInput" class="field-label">Child's Name (Optional)</label>
+              <input id="childNameInput" type="text" class="field-input" maxlength="40" placeholder="Leave blank for generic title" autocomplete="given-name" autofocus />
+            </div>
+
+            <div class="field">
+              <label for="bathStartInput" class="field-label">Bath Night Start</label>
+              <input id="bathStartInput" type="time" class="field-input" />
+            </div>
+
+            <div class="field">
+              <label for="bedtimeStartInput" class="field-label">Head Upstairs to Bed</label>
+              <input id="bedtimeStartInput" type="time" class="field-input" />
+            </div>
+
+            <div class="field">
+              <label for="lightsOutInput" class="field-label">Lights Out</label>
+              <input id="lightsOutInput" type="time" class="field-input" />
+            </div>
+
+            <div class="field">
+              <label for="wakeUpInput" class="field-label">Morning Wake Up</label>
+              <input id="wakeUpInput" type="time" class="field-input" />
+            </div>
+
+            <div class="field">
+              <label for="outDoorInput" class="field-label">Out the Door Target</label>
+              <input id="outDoorInput" type="time" class="field-input" />
+            </div>
+          </div>
+
+          <fieldset class="bath-days-fieldset">
+            <legend class="field-label">Default Bath Nights</legend>
+            <div id="bathDaysGrid" class="bath-days-grid"></div>
+          </fieldset>
+        </div>
+
+        <!-- Panel 2: Bedtime Tasks -->
+        <div id="panelBedtime" role="tabpanel" aria-labelledby="tabBedtime" class="tab-panel hidden">
+          <p class="panel-hint">Mark essential night-before prep (like outfit &amp; lunch) as <strong>Can't-Miss</strong> to pin them to the top.</p>
+          <div id="editBedtimeList" class="edit-task-list"></div>
+          <button type="button" id="addBedtimeTaskBtn" class="btn btn-soft btn-full">+ Add Bedtime Task</button>
+        </div>
+
+        <!-- Panel 3: Morning Tasks -->
+        <div id="panelMorning" role="tabpanel" aria-labelledby="tabMorning" class="tab-panel hidden">
+          <p class="panel-hint">Mark essentials (like watch &amp; medicine) as <strong>Can't-Miss</strong> so they stay flagged until checked off.</p>
+          <div id="editMorningList" class="edit-task-list"></div>
+          <button type="button" id="addMorningTaskBtn" class="btn btn-soft btn-full">+ Add Morning Task</button>
+        </div>
+      </div>
+
+      <div class="dialog-footer">
+        <button type="button" id="restoreDefaultsBtn" class="btn btn-danger-soft">Restore Defaults</button>
+        <div class="dialog-footer-right">
+          <button type="button" id="cancelCustomizeBtn" class="btn btn-soft">Cancel</button>
+          <button type="button" id="saveCustomizeBtn" class="btn btn-primary">Save Changes</button>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Reminders & Calendar Export Modal Dialog -->
+  <dialog id="remindersDialog" closedby="any" aria-labelledby="remindersTitle" class="app-dialog">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <div>
+          <h1 id="remindersTitle" class="dialog-title">Reminders &amp; Phone Alerts</h1>
+          <p class="dialog-subtitle">Never miss bedtime, out-the-door, watch, medicine, lunch, or outfit.</p>
+        </div>
+        <button type="button" id="closeRemindersBtn" class="icon-close-btn" aria-label="Close reminders dialog">✕</button>
+      </div>
+
+      <div class="dialog-body reminders-body">
+        <div class="reminder-card">
+          <div class="reminder-card-top">
+            <div>
+              <h2 class="reminder-card-title">In-App Chime &amp; Alerts</h2>
+              <p class="reminder-card-desc">Plays a gentle chime and shows a banner while the app is open for bedtime, out-the-door, and unchecked Can't-Miss items.</p>
+            </div>
+            <label class="toggle-wrap" for="enableChimeToggle">
+              <input id="enableChimeToggle" type="checkbox" class="toggle-input" autofocus />
+              <span class="toggle-track" aria-hidden="true"></span>
+              <span class="visually-hidden">Enable in-app chime and alerts</span>
+            </label>
+          </div>
+          <div class="reminder-actions-row">
+            <button type="button" id="testChimeBtn" class="btn btn-soft">🔊 Test Chime</button>
+            <button type="button" id="enableNotifBtn" class="btn btn-soft">🔔 Enable Browser Notifications</button>
+          </div>
+          <p id="notifPermStatus" class="perm-status"></p>
+        </div>
+
+        <div class="reminder-card reminder-card-highlight">
+          <h2 class="reminder-card-title">📱 Phone Lock-Screen Reminders (Even When Closed)</h2>
+          <p class="reminder-card-desc">
+            Web apps can't always ring when completely closed on iOS/Android. Download this one-tap recurring weekday calendar file (<code>.ics</code>) to add native alerts to Apple Calendar, Google Calendar, or Outlook using your exact routine times:
+          </p>
+          <ul id="icsPreviewList" class="ics-preview-list"></ul>
+          <button type="button" id="downloadIcsBtn" class="btn btn-primary btn-full">
+            📅 Download Weekday Reminders (.ics)
+          </button>
+        </div>
+
+        <div id="iosInstallHint" class="reminder-card hidden">
+          <h2 class="reminder-card-title">📲 Add to iPhone / iPad Home Screen</h2>
+          <p class="reminder-card-desc">
+            Tap the <strong>Share</strong> button in Safari, then choose <strong>Add to Home Screen</strong> for a full-screen app icon that works offline.
+          </p>
+        </div>
+      </div>
+
+      <div class="dialog-footer dialog-footer-end">
+        <button type="button" id="doneRemindersBtn" class="btn btn-primary">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Confirm Restore Defaults Modal Dialog -->
+  <dialog id="confirmRestoreDialog" closedby="any" aria-labelledby="confirmRestoreTitle" class="app-dialog app-dialog-sm">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <h1 id="confirmRestoreTitle" class="dialog-title">Restore Default Routine?</h1>
+      </div>
+      <div class="dialog-body">
+        <p class="dialog-subtitle">This resets the child's name, anchor times, and task lists back to the starting schedule. Your past 7 days of checkmarks will stay untouched.</p>
+      </div>
+      <div class="dialog-footer dialog-footer-end">
+        <form method="dialog" class="confirm-form">
+          <button type="submit" value="cancel" class="btn btn-soft" autofocus>Keep My Edits</button>
+          <button type="submit" value="confirm" class="btn btn-danger">Restore Defaults</button>
+        </form>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Friendly Non-Blocking Toast -->
+  <div id="toastMessage" class="toast hidden no-print" role="status" aria-live="polite">
+    <span id="toastText"></span>
+    <button type="button" id="toastUndoBtn" class="toast-undo hidden">Undo</button>
+  </div>
+
+  <!-- Screen Reader Announcement Region -->
+  <div id="srAnnouncer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>
