@@ -4,6 +4,9 @@
   const CONFIG_KEY = 'routine_tracker_config_v2';
   const DAY_PREFIX = 'routine_tracker_day_v2_';
   const PREFS_KEY = 'routine_tracker_prefs_v2';
+  const COLOR_SCHEME_KEY = 'color-scheme';
+  const darkSchemeMedia = window.matchMedia('(prefers-color-scheme: dark)');
+  const desktopLayoutMedia = window.matchMedia('(min-width: 640px)');
 
   const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -326,6 +329,7 @@
     const dayOfWeek = parseDateKey(dateKey).getDay();
     return {
       bathNight: config.bathDays.includes(dayOfWeek),
+      bathNightUpdatedAt: null,
       completed: {},
     };
   }
@@ -337,6 +341,7 @@
       const parsed = JSON.parse(raw);
       return {
         bathNight: Boolean(parsed.bathNight),
+        bathNightUpdatedAt: typeof parsed.bathNightUpdatedAt === 'string' ? parsed.bathNightUpdatedAt : null,
         completed: typeof parsed.completed === 'object' && parsed.completed !== null ? parsed.completed : {},
       };
     } catch {
@@ -353,8 +358,260 @@
     }
   }
 
+  function getStepEntry(rec, stepId) {
+    const raw = rec && rec.completed ? rec.completed[stepId] : null;
+    if (raw === true) {
+      return { done: true, by: '', at: null, deviceId: '' };
+    }
+    if (raw && typeof raw === 'object') {
+      return {
+        done: Boolean(raw.done),
+        by: typeof raw.by === 'string' ? raw.by.trim() : '',
+        at: typeof raw.at === 'string' ? raw.at : null,
+        deviceId: typeof raw.deviceId === 'string' ? raw.deviceId : '',
+      };
+    }
+    return { done: false, by: '', at: null, deviceId: '' };
+  }
+
+  function isStepDone(rec, stepId) {
+    return getStepEntry(rec, stepId).done;
+  }
+
+  function formatCheckedAt(isoStr) {
+    if (!isoStr) return '';
+    const dt = new Date(isoStr);
+    if (Number.isNaN(dt.getTime())) return '';
+    return dt.toLocaleTimeString(undefined, {
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  }
+
+  function getMemberToneIndex(name, deviceId) {
+    const syncState = window.RoutineSync ? window.RoutineSync.getState() : null;
+    const norm = String(name || '').trim().toLowerCase();
+    const myNorm = syncState ? String(syncState.memberName || '').trim().toLowerCase() : '';
+    const isMe =
+      (deviceId && syncState && deviceId === syncState.deviceId) ||
+      (myNorm && norm === myNorm);
+    if (isMe) return 0;
+
+    let hash = 2166136261;
+    for (let i = 0; i < norm.length; i++) {
+      hash ^= norm.charCodeAt(i);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    return 1 + (hash % 3);
+  }
+
+  function isNewerIso(incomingIso, existingIso) {
+    if (!incomingIso) return false;
+    if (!existingIso) return true;
+    const inMs = Date.parse(incomingIso);
+    const exMs = Date.parse(existingIso);
+    if (Number.isNaN(inMs)) return false;
+    if (Number.isNaN(exMs)) return true;
+    return inMs >= exMs;
+  }
+
+  function mergeRemoteDayRecord(remoteDay) {
+    if (!remoteDay || typeof remoteDay !== 'object') {
+      return { changed: false, newlyCheckedIds: [], updatedBy: '' };
+    }
+    const dateKey = remoteDay.dateKey || remoteDay.date_key;
+    if (!dateKey || !/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
+      return { changed: false, newlyCheckedIds: [], updatedBy: '' };
+    }
+
+    const localRec = loadDayRecord(dateKey);
+    let changed = false;
+    const newlyCheckedIds = [];
+    let updatedBy = '';
+
+    const incomingItems = remoteDay.completed || remoteDay.items || null;
+    if (incomingItems && typeof incomingItems === 'object') {
+      for (const [stepId, rawVal] of Object.entries(incomingItems)) {
+        if (!rawVal || typeof rawVal !== 'object') continue;
+        const incoming = {
+          done: Boolean(rawVal.done),
+          by: typeof rawVal.by === 'string' ? rawVal.by.trim().slice(0, 32) : '',
+          at: typeof rawVal.at === 'string' ? rawVal.at : null,
+          deviceId: typeof rawVal.deviceId === 'string' ? rawVal.deviceId : '',
+        };
+        const existing = getStepEntry(localRec, stepId);
+        const shouldApply = !existing.at || isNewerIso(incoming.at, existing.at);
+        if (shouldApply) {
+          const differs =
+            existing.done !== incoming.done ||
+            existing.by !== incoming.by ||
+            existing.at !== incoming.at;
+          if (differs) {
+            if (!existing.done && incoming.done) {
+              newlyCheckedIds.push(stepId);
+            }
+            if (incoming.by) updatedBy = incoming.by;
+            localRec.completed[stepId] = incoming;
+            changed = true;
+          }
+        }
+      }
+    }
+
+    const incomingBath =
+      typeof remoteDay.bathNight === 'boolean'
+        ? remoteDay.bathNight
+        : (typeof remoteDay.bath_night === 'boolean' ? remoteDay.bath_night : null);
+    const incomingBathAt = remoteDay.bathNightUpdatedAt || remoteDay.bath_night_updated_at || null;
+    if (incomingBath !== null) {
+      if (!localRec.bathNightUpdatedAt || (incomingBathAt && isNewerIso(incomingBathAt, localRec.bathNightUpdatedAt))) {
+        if (localRec.bathNight !== incomingBath || localRec.bathNightUpdatedAt !== incomingBathAt) {
+          localRec.bathNight = incomingBath;
+          localRec.bathNightUpdatedAt = incomingBathAt || new Date().toISOString();
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      saveDayRecord(dateKey, localRec);
+    }
+
+    return { changed, dateKey, newlyCheckedIds, updatedBy };
+  }
+
+  function collectLocalSeedDays(memberName) {
+    const syncState = window.RoutineSync ? window.RoutineSync.getState() : null;
+    const deviceId = syncState ? syncState.deviceId : '';
+    const nowIso = new Date().toISOString();
+    const seeds = [];
+
+    for (let offset = -6; offset <= 0; offset++) {
+      const dateKey = shiftDateKey(todayKey, offset);
+      const raw = localStorage.getItem(DAY_PREFIX + dateKey);
+      if (!raw) continue;
+      const rec = loadDayRecord(dateKey);
+      const items = {};
+      let upgradedLocal = false;
+
+      for (const [stepId, val] of Object.entries(rec.completed)) {
+        const entry = getStepEntry(rec, stepId);
+        if (entry.done || entry.at) {
+          const normalized = {
+            done: entry.done,
+            by: entry.by || memberName,
+            at: entry.at || nowIso,
+            deviceId: entry.deviceId || deviceId,
+          };
+          items[stepId] = normalized;
+          if (val === true || !entry.by || !entry.at) {
+            rec.completed[stepId] = normalized;
+            upgradedLocal = true;
+          }
+        }
+      }
+
+      if (upgradedLocal) {
+        saveDayRecord(dateKey, rec);
+      }
+
+      const seed = { dateKey, items };
+      if (rec.bathNightUpdatedAt) {
+        seed.bathNight = rec.bathNight;
+        seed.bathNightUpdatedAt = rec.bathNightUpdatedAt;
+      }
+      if (Object.keys(items).length > 0 || typeof seed.bathNight === 'boolean') {
+        seeds.push(seed);
+      }
+    }
+    return seeds;
+  }
+
   function getDefaultModeByTime(dateObj = new Date()) {
     return dateObj.getHours() < 12 ? 'morning' : 'bedtime';
+  }
+
+  // Color Scheme Helpers
+  function readStoredColorScheme() {
+    try {
+      const value = localStorage.getItem(COLOR_SCHEME_KEY);
+      return value === 'light' || value === 'dark' ? value : null;
+    } catch {
+      return null;
+    }
+  }
+
+  let activeColorScheme = readStoredColorScheme(); // null (system) | 'light' | 'dark'
+
+  function getResolvedColorScheme() {
+    if (activeColorScheme === 'light' || activeColorScheme === 'dark') {
+      return activeColorScheme;
+    }
+    return darkSchemeMedia.matches ? 'dark' : 'light';
+  }
+
+  function updateThemeColorMeta() {
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (!themeMeta) return;
+    const isDark = getResolvedColorScheme() === 'dark';
+    const isMorning = activeMode === 'morning';
+    if (!desktopLayoutMedia.matches) {
+      themeMeta.setAttribute('content', isDark ? '#1A1F2C' : '#FFFFFF');
+      return;
+    }
+    if (isDark) {
+      themeMeta.setAttribute('content', isMorning ? '#12151E' : '#0E111D');
+    } else {
+      themeMeta.setAttribute('content', isMorning ? '#FAF7F2' : '#F3F4FB');
+    }
+  }
+
+  function renderThemeControls() {
+    const choice = activeColorScheme || 'system';
+    const sysText = darkSchemeMedia.matches ? 'System (Dark)' : 'System (Light)';
+    const sysLabel = document.getElementById('themeSystemLabel');
+    if (sysLabel) sysLabel.textContent = sysText;
+
+    const btnMap = {
+      system: 'themeSystemBtn',
+      light: 'themeLightBtn',
+      dark: 'themeDarkBtn',
+    };
+    Object.entries(btnMap).forEach(([key, id]) => {
+      const btn = document.getElementById(id);
+      if (btn) btn.setAttribute('aria-pressed', String(choice === key));
+    });
+  }
+
+  function applyColorScheme(nextScheme, { persist = true, notify = false } = {}) {
+    activeColorScheme = nextScheme === 'light' || nextScheme === 'dark' ? nextScheme : null;
+
+    const meta = document.querySelector('meta[name="color-scheme"]');
+    if (meta) {
+      meta.content = activeColorScheme || 'light dark';
+    }
+
+    if (persist) {
+      try {
+        if (activeColorScheme) {
+          localStorage.setItem(COLOR_SCHEME_KEY, activeColorScheme);
+        } else {
+          localStorage.removeItem(COLOR_SCHEME_KEY);
+        }
+      } catch {
+        // Ignore storage errors; theme still applies for current session
+      }
+    }
+
+    updateThemeColorMeta();
+    renderThemeControls();
+
+    if (notify) {
+      const label = activeColorScheme
+        ? `${activeColorScheme} theme`
+        : `system theme (${darkSchemeMedia.matches ? 'dark' : 'light'})`;
+      announce(`Switched to ${label}`);
+    }
   }
 
   // Application State
@@ -382,14 +639,14 @@
     const mornSteps = config.morningSteps;
     if (bedSteps.length + mornSteps.length === 0) return false;
     return (
-      bedSteps.every((s) => Boolean(rec.completed[s.id])) &&
-      mornSteps.every((s) => Boolean(rec.completed[s.id]))
+      bedSteps.every((s) => isStepDone(rec, s.id)) &&
+      mornSteps.every((s) => isStepDone(rec, s.id))
     );
   }
 
   function hasAnyProgress(dateKey) {
     const rec = loadDayRecord(dateKey);
-    return Object.values(rec.completed).some(Boolean);
+    return Object.keys(rec.completed).some((id) => isStepDone(rec, id));
   }
 
   function computeStreakAndWeekSummary() {
@@ -510,9 +767,23 @@
   // Toggle Step Completion
   function toggleStep(stepId) {
     const rec = loadDayRecord(activeDateKey);
-    const nextChecked = !Boolean(rec.completed[stepId]);
-    rec.completed[stepId] = nextChecked;
+    const nextChecked = !isStepDone(rec, stepId);
+    const syncState = window.RoutineSync ? window.RoutineSync.getState() : null;
+    const entry = {
+      done: nextChecked,
+      by: syncState && syncState.memberName ? syncState.memberName : '',
+      at: new Date().toISOString(),
+      deviceId: syncState ? syncState.deviceId : '',
+    };
+    rec.completed[stepId] = entry;
     saveDayRecord(activeDateKey, rec);
+
+    if (window.RoutineSync && syncState && syncState.connected) {
+      window.RoutineSync.queueDayUpdate({
+        dateKey: activeDateKey,
+        items: { [stepId]: entry },
+      });
+    }
 
     renderAll();
 
@@ -578,13 +849,13 @@
     const lightsOutMin = parseTimeToMinutes(config.anchors.lightsOut);
 
     const morningMustMissing = config.morningSteps.filter(
-      (s) => s.mustDo && !rec.completed[s.id]
+      (s) => s.mustDo && !isStepDone(rec, s.id)
     );
     const bedtimeMustMissing = getActiveBedtimeSteps(rec).filter(
-      (s) => s.mustDo && !rec.completed[s.id]
+      (s) => s.mustDo && !isStepDone(rec, s.id)
     );
-    const morningAllDone = config.morningSteps.every((s) => Boolean(rec.completed[s.id]));
-    const bedtimeAllDone = getActiveBedtimeSteps(rec).every((s) => Boolean(rec.completed[s.id]));
+    const morningAllDone = config.morningSteps.every((s) => isStepDone(rec, s.id));
+    const bedtimeAllDone = getActiveBedtimeSteps(rec).every((s) => isStepDone(rec, s.id));
 
     // Check timed alerts regardless of currently viewed mode
     const minsToOut = outMin - nowMin;
@@ -643,8 +914,8 @@
     const activeSteps = activeMode === 'morning'
       ? config.morningSteps
       : getActiveBedtimeSteps(activeRec);
-    const nextStep = activeSteps.find((s) => !activeRec.completed[s.id]);
-    const activeMustMissing = activeSteps.filter((s) => s.mustDo && !activeRec.completed[s.id]);
+    const nextStep = activeSteps.find((s) => !isStepDone(activeRec, s.id));
+    const activeMustMissing = activeSteps.filter((s) => s.mustDo && !isStepDone(activeRec, s.id));
     const nextCheckBtn = document.getElementById('nextStepCheckBtn');
 
     currentNextStepId = nextStep ? nextStep.id : null;
@@ -750,7 +1021,8 @@
     let checkedCount = 0;
 
     const nodes = items.map(({ step, period, periodEmoji }) => {
-      const checked = Boolean(rec.completed[step.id]);
+      const entry = getStepEntry(rec, step.id);
+      const checked = entry.done;
       if (checked) checkedCount++;
 
       const btn = document.createElement('button');
@@ -769,7 +1041,13 @@
 
       const meta = document.createElement('div');
       meta.className = 'must-do-pill-meta';
-      meta.textContent = `${periodEmoji} ${period} · ${formatTime12(step.time)}`;
+      if (checked && entry.by) {
+        const atStr = formatCheckedAt(entry.at);
+        meta.classList.add('is-checked-by');
+        meta.textContent = atStr ? `✓ ${entry.by} · ${atStr}` : `✓ ${entry.by}`;
+      } else {
+        meta.textContent = `${periodEmoji} ${period} · ${formatTime12(step.time)}`;
+      }
 
       const label = document.createElement('div');
       label.className = 'must-do-pill-label';
@@ -793,11 +1071,8 @@
   function renderHeader() {
     const isMorning = activeMode === 'morning';
     document.body.dataset.mode = activeMode;
-
-    const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) {
-      themeMeta.setAttribute('content', isMorning ? '#FAF7F2' : '#F3F4FB');
-    }
+    updateThemeColorMeta();
+    renderThemeControls();
 
     const fullTitle = possessiveTitle(config.childName);
     document.title = fullTitle;
@@ -851,6 +1126,7 @@
     document.getElementById('bedtimeCard').classList.toggle('hidden', isMorning);
 
     renderHistoryStrip();
+    renderSyncChrome();
   }
 
   function renderHistoryStrip() {
@@ -904,7 +1180,8 @@
   }
 
   // Create Checklist Row Element (DOM APIs only — zero XSS risk)
-  function createStepListItem(step, isChecked, theme) {
+  function createStepListItem(step, entry, theme) {
+    const isChecked = Boolean(entry && entry.done);
     const li = document.createElement('li');
     li.setAttribute('data-step-id', step.id);
 
@@ -944,6 +1221,14 @@
       bathPill.className = 'bath-pill';
       bathPill.textContent = 'Bath Night';
       badges.appendChild(bathPill);
+    }
+
+    if (isChecked && entry.by) {
+      const byPill = document.createElement('span');
+      byPill.className = `checked-by-pill member-tone-${getMemberToneIndex(entry.by, entry.deviceId)}`;
+      const atStr = formatCheckedAt(entry.at);
+      byPill.textContent = atStr ? `✓ ${entry.by} · ${atStr}` : `✓ ${entry.by}`;
+      badges.appendChild(byPill);
     }
 
     const labelEl = document.createElement('div');
@@ -988,10 +1273,10 @@
     let bedDone = 0;
     const bedNodes = [];
     activeBedSteps.forEach((step) => {
-      const checked = Boolean(rec.completed[step.id]);
-      if (checked) bedDone++;
-      if (!prefs.hideCompleted || !checked) {
-        bedNodes.push(createStepListItem(step, checked, 'evening'));
+      const entry = getStepEntry(rec, step.id);
+      if (entry.done) bedDone++;
+      if (!prefs.hideCompleted || !entry.done) {
+        bedNodes.push(createStepListItem(step, entry, 'evening'));
       }
     });
     document.getElementById('bedtimeList').replaceChildren(...bedNodes);
@@ -1011,10 +1296,10 @@
     let mornDone = 0;
     const mornNodes = [];
     config.morningSteps.forEach((step) => {
-      const checked = Boolean(rec.completed[step.id]);
-      if (checked) mornDone++;
-      if (!prefs.hideCompleted || !checked) {
-        mornNodes.push(createStepListItem(step, checked, 'morning'));
+      const entry = getStepEntry(rec, step.id);
+      if (entry.done) mornDone++;
+      if (!prefs.hideCompleted || !entry.done) {
+        mornNodes.push(createStepListItem(step, entry, 'morning'));
       }
     });
     document.getElementById('morningList').replaceChildren(...mornNodes);
@@ -1462,6 +1747,339 @@
     showToast('Downloaded calendar reminders (.ics) — open it to add alerts to your phone!', false);
   }
 
+  // ---- Family Sync UI & Real-Time Integration ----
+  let syncBusy = false;
+  let pendingInviteMode = false;
+
+  function setSyncError(message) {
+    const el = document.getElementById('syncErrorAlert');
+    if (!el) return;
+    if (!message) {
+      el.textContent = '';
+      el.classList.add('hidden');
+    } else {
+      el.textContent = message;
+      el.classList.remove('hidden');
+    }
+  }
+
+  function renderSyncChrome() {
+    const btn = document.getElementById('openSyncBtn');
+    const badge = document.getElementById('syncBtnBadge');
+    const footer = document.getElementById('footerSyncStatus');
+    const syncState = window.RoutineSync ? window.RoutineSync.getState() : null;
+    const isConnected = Boolean(syncState && syncState.connected);
+
+    if (btn && badge) {
+      btn.dataset.synced = String(isConnected);
+      badge.textContent = isConnected ? 'ON' : 'OFF';
+    }
+
+    if (footer) {
+      if (isConnected) {
+        const who = syncState.memberName ? ` as ${syncState.memberName}` : '';
+        const manageBtn = document.createElement('button');
+        manageBtn.type = 'button';
+        manageBtn.className = 'footer-link-btn';
+        manageBtn.textContent = 'Manage sync';
+        manageBtn.addEventListener('click', () => openSyncDialog());
+        footer.replaceChildren(
+          document.createTextNode(`Synced with family${who} · Works offline and updates live. `),
+          manageBtn
+        );
+      } else {
+        footer.textContent = 'Saved privately on this device. Works offline once installed to your home screen.';
+      }
+    }
+  }
+
+  function renderSyncDialogUI() {
+    if (!window.RoutineSync) return;
+    const state = window.RoutineSync.getState();
+    const { backend, connected } = state;
+
+    const notConfigEl = document.getElementById('syncNotConfiguredNotice');
+    notConfigEl.classList.toggle('hidden', backend.configured);
+
+    const disconnectedView = document.getElementById('syncDisconnectedView');
+    const connectedView = document.getElementById('syncConnectedView');
+    disconnectedView.classList.toggle('hidden', connected);
+    connectedView.classList.toggle('hidden', !connected);
+
+    const detailsEl = document.getElementById('syncBackendDetails');
+    const urlInput = document.getElementById('syncSupabaseUrlInput');
+    const keyInput = document.getElementById('syncSupabaseKeyInput');
+    const clearBackendBtn = document.getElementById('syncClearBackendBtn');
+    const backendHint = document.getElementById('syncBackendHint');
+
+    if (document.activeElement !== urlInput) {
+      urlInput.value = state.customUrl || (backend.fromFile ? backend.url : '');
+    }
+    if (document.activeElement !== keyInput) {
+      keyInput.value = state.customKey || (backend.fromFile ? backend.key : '');
+    }
+    clearBackendBtn.classList.toggle('hidden', !(state.customUrl || state.customKey));
+    if (backend.fromFile && !(state.customUrl || state.customKey)) {
+      backendHint.textContent = 'Connected via sync-config.js. You can optionally override the URL and key on this device below.';
+    } else {
+      backendHint.textContent = 'For permanent deployment, put these in sync-config.js. You can also enter them here to connect on this device immediately.';
+    }
+
+    if (!backend.configured && !detailsEl.open) {
+      detailsEl.open = true;
+    }
+
+    if (!connected) {
+      const nameInput = document.getElementById('syncMemberNameInput');
+      if (document.activeElement !== nameInput && !nameInput.value && state.memberName) {
+        nameInput.value = state.memberName;
+      }
+      document.getElementById('syncInviteBanner').classList.toggle('hidden', !pendingInviteMode);
+      document.getElementById('syncJoinBtn').disabled = syncBusy || !backend.configured;
+      document.getElementById('syncCreateBtn').disabled = syncBusy || !backend.configured;
+      return;
+    }
+
+    // Connected view
+    const dot = document.getElementById('syncStatusDot');
+    const heading = document.getElementById('syncStatusHeading');
+    const sub = document.getElementById('syncStatusSub');
+
+    dot.className = 'sync-status-dot';
+    if (state.status === 'connected') {
+      dot.classList.add('is-connected');
+      heading.textContent = 'Live sync active';
+      sub.textContent = 'Checkmarks appear on both phones in real time.';
+    } else if (state.status === 'connecting') {
+      dot.classList.add('is-connecting');
+      heading.textContent = 'Connecting…';
+      sub.textContent = state.statusDetail || 'Joining your family routine.';
+    } else if (state.status === 'offline') {
+      heading.textContent = 'Offline mode';
+      sub.textContent = state.pendingCount > 0
+        ? `Offline — ${state.pendingCount} day(s) queued to sync automatically.`
+        : 'Changes are saved locally and will sync when back online.';
+    } else if (state.status === 'error') {
+      dot.classList.add('is-error');
+      heading.textContent = 'Sync connection issue';
+      sub.textContent = state.statusDetail || 'Tap Sync to retry.';
+    } else {
+      heading.textContent = 'Connected';
+      sub.textContent = 'Ready to sync.';
+    }
+
+    const connectedNameInput = document.getElementById('syncConnectedNameInput');
+    if (document.activeElement !== connectedNameInput) {
+      connectedNameInput.value = state.memberName || '';
+    }
+
+    document.getElementById('syncFamilyCodeValue').textContent = state.familyCode;
+    document.getElementById('syncInviteLinkInput').value = window.RoutineSync.buildInviteLink(state.familyCode);
+
+    const shareBtn = document.getElementById('syncNativeShareBtn');
+    shareBtn.classList.toggle('hidden', typeof navigator.share !== 'function');
+
+    const linkWarning = document.getElementById('syncLinkWarning');
+    linkWarning.classList.toggle('hidden', backend.fromFile);
+  }
+
+  function openSyncDialog({ invitedCode = '' } = {}) {
+    setSyncError('');
+    pendingInviteMode = Boolean(invitedCode);
+    if (invitedCode) {
+      const codeInput = document.getElementById('syncJoinCodeInput');
+      codeInput.value = window.RoutineSync
+        ? window.RoutineSync.normalizeFamilyCode(invitedCode)
+        : invitedCode.trim().toUpperCase();
+    }
+    renderSyncDialogUI();
+    const dialog = document.getElementById('syncDialog');
+    if (!dialog.open) {
+      dialog.showModal();
+    }
+    const state = window.RoutineSync ? window.RoutineSync.getState() : null;
+    if (invitedCode && (!state || !state.connected)) {
+      document.getElementById('syncMemberNameInput').focus();
+    }
+  }
+
+  function handleRemoteDays(days) {
+    if (!Array.isArray(days) || days.length === 0) return;
+    let anyChanged = false;
+    for (const day of days) {
+      const res = mergeRemoteDayRecord(day);
+      if (res.changed) anyChanged = true;
+    }
+    if (anyChanged) {
+      renderAll();
+    }
+  }
+
+  function handleBroadcastUpdate(payload) {
+    const res = mergeRemoteDayRecord(payload);
+    if (!res.changed) return;
+
+    renderAll();
+
+    const who = (payload.senderName || res.updatedBy || 'Your partner').trim();
+    const itemEntries = payload.items && typeof payload.items === 'object' ? Object.entries(payload.items) : [];
+
+    if (res.dateKey === activeDateKey) {
+      res.newlyCheckedIds.forEach((stepId) => {
+        const row = document.querySelector(`[data-step-id="${CSS.escape(stepId)}"]`);
+        if (row) {
+          row.classList.remove('pop-animate');
+          void row.offsetWidth;
+          row.classList.add('pop-animate');
+        }
+      });
+    }
+
+    if (itemEntries.length === 1) {
+      const [stepId, val] = itemEntries[0];
+      const step =
+        config.bedtimeSteps.find((s) => s.id === stepId) ||
+        config.morningSteps.find((s) => s.id === stepId);
+      const stepLabel = step ? step.label : 'a routine item';
+      const msg = val && val.done
+        ? `${who} checked off ${stepLabel}`
+        : `${who} unchecked ${stepLabel}`;
+      showToast(msg, false);
+      announce(msg);
+    } else if (itemEntries.length > 1) {
+      const msg = `${who} updated the checklist`;
+      showToast(msg, false);
+      announce(msg);
+    } else if (typeof payload.bathNight === 'boolean') {
+      const msg = `${who} turned Bath Night ${payload.bathNight ? 'ON' : 'OFF'}`;
+      showToast(msg, false);
+      announce(msg);
+    }
+  }
+
+  function checkInviteLinkOnLoad() {
+    const params = new URLSearchParams(window.location.search);
+    const invitedCode = params.get('family');
+    if (!invitedCode) return;
+
+    // Clean the query parameter from the address bar so refreshes don't keep re-opening the modal
+    try {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('family');
+      window.history.replaceState({}, '', cleanUrl.toString());
+    } catch {
+      // ignore history errors
+    }
+
+    const normalized = window.RoutineSync
+      ? window.RoutineSync.normalizeFamilyCode(invitedCode)
+      : invitedCode.trim().toUpperCase();
+    const state = window.RoutineSync ? window.RoutineSync.getState() : null;
+    if (state && state.connected && state.familyCode === normalized) {
+      showToast('Already synced with this family routine!', false);
+      return;
+    }
+
+    openSyncDialog({ invitedCode: normalized });
+  }
+
+  function initFamilySync() {
+    if (!window.RoutineSync) return;
+    window.RoutineSync.init({
+      onStatusChange: () => {
+        renderSyncChrome();
+        const dialog = document.getElementById('syncDialog');
+        if (dialog && dialog.open) {
+          renderSyncDialogUI();
+        }
+      },
+      onRemoteDays: handleRemoteDays,
+      onBroadcastUpdate: handleBroadcastUpdate,
+    });
+  }
+
+  // Copy Button (Modern Web Guidance: Invoker Commands with single-path fallback & live-region bubble)
+  function attachCopyButtons() {
+    const timers = new WeakMap();
+    let lastMessage = '';
+
+    function legacyCopy(text) {
+      const previousFocus = document.activeElement;
+      const field = Object.assign(document.createElement('textarea'), { value: text });
+      field.setAttribute('readonly', '');
+      field.style.cssText = 'position:fixed;inset-block-start:0;opacity:0';
+      document.body.append(field);
+      field.select();
+      try {
+        return document.execCommand('copy');
+      } finally {
+        field.remove();
+        previousFocus?.focus({ preventScroll: true });
+      }
+    }
+
+    function reportCopy(button, ok) {
+      const tip = button.nextElementSibling;
+      clearTimeout(timers.get(button));
+      button.removeAttribute('data-copied');
+      button.removeAttribute('data-failed');
+
+      let message = ok ? 'Copied' : 'Copy failed';
+      if (message === lastMessage) message += '\u00A0';
+      lastMessage = message;
+
+      if (tip) tip.textContent = '';
+      void button.offsetWidth;
+      button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+      if (tip) {
+        requestAnimationFrame(() => {
+          tip.textContent = message;
+        });
+      }
+
+      timers.set(button, setTimeout(() => {
+        button.removeAttribute('data-copied');
+        button.removeAttribute('data-failed');
+        if (tip) tip.textContent = '';
+      }, 2000));
+    }
+
+    async function runCopy(button, target) {
+      const text = target.matches('input, textarea')
+        ? target.value.trim()
+        : target.innerText.trim();
+      if (!text) return;
+
+      try {
+        await navigator.clipboard.writeText(text);
+        reportCopy(button, true);
+      } catch {
+        if (legacyCopy(text)) {
+          reportCopy(button, true);
+        } else {
+          reportCopy(button, false);
+        }
+      }
+    }
+
+    if ('CommandEvent' in window) {
+      document.addEventListener('command', (event) => {
+        if (event.command === '--copy' && event.source && event.target) {
+          runCopy(event.source, event.target);
+        }
+      }, true);
+    } else {
+      document.addEventListener('click', (event) => {
+        if (event.defaultPrevented) return;
+        const button = event.target.closest('button[command="--copy"]');
+        if (!button) return;
+        const targetId = button.getAttribute('commandfor');
+        const target = targetId ? document.getElementById(targetId) : null;
+        if (target) runCopy(button, target);
+      });
+    }
+  }
+
   // Fallback light-dismiss for browsers without native dialog closedby="any" (per Modern Web Guidance)
   function attachDialogLightDismissFallback() {
     if ('closedBy' in HTMLDialogElement.prototype) return;
@@ -1533,6 +2151,32 @@
       renderHeader();
     });
 
+    // Color scheme selector & cross-tab / system sync
+    document.getElementById('themeSystemBtn').addEventListener('click', () => {
+      applyColorScheme(null, { persist: true, notify: true });
+    });
+    document.getElementById('themeLightBtn').addEventListener('click', () => {
+      applyColorScheme('light', { persist: true, notify: true });
+    });
+    document.getElementById('themeDarkBtn').addEventListener('click', () => {
+      applyColorScheme('dark', { persist: true, notify: true });
+    });
+
+    darkSchemeMedia.addEventListener('change', () => {
+      updateThemeColorMeta();
+      renderThemeControls();
+    });
+    desktopLayoutMedia.addEventListener('change', updateThemeColorMeta);
+
+    window.addEventListener('storage', (e) => {
+      if (e.key === COLOR_SCHEME_KEY || e.key === null) {
+        applyColorScheme(readStoredColorScheme(), { persist: false, notify: false });
+      }
+      if (e.key && e.key.startsWith(DAY_PREFIX)) {
+        renderAll();
+      }
+    });
+
     document.getElementById('nextStepCheckBtn').addEventListener('click', () => {
       if (!currentNextStepId) return;
       toggleStep(currentNextStepId);
@@ -1554,7 +2198,16 @@
     document.getElementById('bathToggleBtn').addEventListener('click', () => {
       const rec = loadDayRecord(activeDateKey);
       rec.bathNight = !rec.bathNight;
+      rec.bathNightUpdatedAt = new Date().toISOString();
       saveDayRecord(activeDateKey, rec);
+      const syncState = window.RoutineSync ? window.RoutineSync.getState() : null;
+      if (window.RoutineSync && syncState && syncState.connected) {
+        window.RoutineSync.queueDayUpdate({
+          dateKey: activeDateKey,
+          bathNight: rec.bathNight,
+          bathNightUpdatedAt: rec.bathNightUpdatedAt,
+        });
+      }
       renderAll();
       showToast(
         rec.bathNight
@@ -1571,10 +2224,30 @@
         record: structuredClone(rec),
       };
       const stepsToClear = activeMode === 'morning' ? config.morningSteps : config.bedtimeSteps;
+      const syncState = window.RoutineSync ? window.RoutineSync.getState() : null;
+      const nowIso = new Date().toISOString();
+      const clearedItems = {};
+
       stepsToClear.forEach((s) => {
-        delete rec.completed[s.id];
+        if (isStepDone(rec, s.id)) {
+          const entry = {
+            done: false,
+            by: syncState && syncState.memberName ? syncState.memberName : '',
+            at: nowIso,
+            deviceId: syncState ? syncState.deviceId : '',
+          };
+          rec.completed[s.id] = entry;
+          clearedItems[s.id] = entry;
+        }
       });
+
       saveDayRecord(activeDateKey, rec);
+      if (window.RoutineSync && syncState && syncState.connected && Object.keys(clearedItems).length > 0) {
+        window.RoutineSync.queueDayUpdate({
+          dateKey: activeDateKey,
+          items: clearedItems,
+        });
+      }
       renderAll();
       const modeName = activeMode === 'morning' ? 'Morning' : 'Bedtime';
       showToast(`${modeName} checkmarks cleared.`, true);
@@ -1582,8 +2255,36 @@
 
     document.getElementById('toastUndoBtn').addEventListener('click', () => {
       if (!lastResetBackup) return;
-      saveDayRecord(lastResetBackup.dateKey, lastResetBackup.record);
-      activeDateKey = lastResetBackup.dateKey;
+      const restored = structuredClone(lastResetBackup.record);
+      const dateKey = lastResetBackup.dateKey;
+      const syncState = window.RoutineSync ? window.RoutineSync.getState() : null;
+      const nowIso = new Date().toISOString();
+      const restoredItems = {};
+
+      if (window.RoutineSync && syncState && syncState.connected) {
+        for (const stepId of Object.keys(restored.completed)) {
+          const entry = getStepEntry(restored, stepId);
+          if (entry.done) {
+            const refreshed = {
+              done: true,
+              by: entry.by || syncState.memberName || '',
+              at: nowIso,
+              deviceId: entry.deviceId || syncState.deviceId,
+            };
+            restored.completed[stepId] = refreshed;
+            restoredItems[stepId] = refreshed;
+          }
+        }
+      }
+
+      saveDayRecord(dateKey, restored);
+      if (window.RoutineSync && syncState && syncState.connected && Object.keys(restoredItems).length > 0) {
+        window.RoutineSync.queueDayUpdate({
+          dateKey,
+          items: restoredItems,
+        });
+      }
+      activeDateKey = dateKey;
       lastResetBackup = null;
       renderAll();
       hideToast();
@@ -1669,14 +2370,191 @@
       updateNotificationStatusUI();
     });
     document.getElementById('downloadIcsBtn').addEventListener('click', downloadIcsReminders);
+
+    // Family Sync modal
+    document.getElementById('openSyncBtn').addEventListener('click', () => openSyncDialog());
+    document.getElementById('closeSyncBtn').addEventListener('click', () => {
+      document.getElementById('syncDialog').close();
+    });
+    document.getElementById('doneSyncBtn').addEventListener('click', () => {
+      document.getElementById('syncDialog').close();
+    });
+
+    for (const chip of document.querySelectorAll('.quick-chip-btn[data-quick-name]')) {
+      chip.addEventListener('click', () => {
+        const nameInput = document.getElementById('syncMemberNameInput');
+        nameInput.value = chip.dataset.quickName || '';
+        nameInput.focus();
+      });
+    }
+
+    document.getElementById('syncCreateBtn').addEventListener('click', async () => {
+      if (!window.RoutineSync || syncBusy) return;
+      setSyncError('');
+      const name = document.getElementById('syncMemberNameInput').value.trim();
+      if (!name) {
+        setSyncError('Please enter your name first (e.g. Mom or Dad).');
+        document.getElementById('syncMemberNameInput').focus();
+        return;
+      }
+
+      syncBusy = true;
+      const btn = document.getElementById('syncCreateBtn');
+      const prevLabel = btn.textContent;
+      btn.textContent = 'Creating…';
+      renderSyncDialogUI();
+
+      try {
+        const code = window.RoutineSync.generateFamilyCode();
+        const seedDays = collectLocalSeedDays(name);
+        const res = await window.RoutineSync.createHousehold(code, name, seedDays);
+        if (!res.ok) {
+          setSyncError(res.message || 'Could not create shared routine.');
+        } else {
+          pendingInviteMode = false;
+          renderAll();
+          showToast('Shared routine ready! Send the invite link to your partner.', false);
+        }
+      } finally {
+        syncBusy = false;
+        btn.textContent = prevLabel;
+        renderSyncDialogUI();
+      }
+    });
+
+    document.getElementById('syncJoinBtn').addEventListener('click', async () => {
+      if (!window.RoutineSync || syncBusy) return;
+      setSyncError('');
+      const name = document.getElementById('syncMemberNameInput').value.trim();
+      const code = document.getElementById('syncJoinCodeInput').value.trim();
+      if (!name) {
+        setSyncError('Please enter your name first (e.g. Mom or Dad).');
+        document.getElementById('syncMemberNameInput').focus();
+        return;
+      }
+      if (!code) {
+        setSyncError('Please enter the Family Code from your partner.');
+        document.getElementById('syncJoinCodeInput').focus();
+        return;
+      }
+
+      syncBusy = true;
+      const btn = document.getElementById('syncJoinBtn');
+      const prevLabel = btn.textContent;
+      btn.textContent = 'Joining…';
+      renderSyncDialogUI();
+
+      try {
+        const res = await window.RoutineSync.joinHousehold(code, name);
+        if (!res.ok) {
+          setSyncError(res.message || 'Could not join shared routine.');
+        } else {
+          pendingInviteMode = false;
+          document.getElementById('syncJoinCodeInput').value = '';
+          renderAll();
+          showToast('Connected! You are now synced with your family routine.', false);
+        }
+      } finally {
+        syncBusy = false;
+        btn.textContent = prevLabel;
+        renderSyncDialogUI();
+      }
+    });
+
+    document.getElementById('syncSaveNameBtn').addEventListener('click', () => {
+      if (!window.RoutineSync) return;
+      const nextName = document.getElementById('syncConnectedNameInput').value.trim();
+      if (!nextName) {
+        setSyncError('Please enter a name.');
+        return;
+      }
+      setSyncError('');
+      window.RoutineSync.setMemberName(nextName);
+      renderSyncChrome();
+      showToast(`Display name updated to ${nextName}.`, false);
+    });
+
+    document.getElementById('syncNowBtn').addEventListener('click', async () => {
+      if (!window.RoutineSync) return;
+      const btn = document.getElementById('syncNowBtn');
+      btn.disabled = true;
+      try {
+        await window.RoutineSync.flushPendingQueue();
+        const res = await window.RoutineSync.pullDays({ force: true });
+        if (res.ok) {
+          showToast('Synced with family!', false);
+        } else {
+          showToast('Could not sync right now — check your internet connection.', false);
+        }
+      } finally {
+        btn.disabled = false;
+        renderSyncDialogUI();
+      }
+    });
+
+    document.getElementById('syncNativeShareBtn').addEventListener('click', async () => {
+      if (!window.RoutineSync || typeof navigator.share !== 'function') return;
+      const state = window.RoutineSync.getState();
+      const link = window.RoutineSync.buildInviteLink(state.familyCode);
+      try {
+        await navigator.share({
+          title: 'Join our School Routine Checklist',
+          text: `Tap to join our shared family routine (Code: ${state.familyCode}):`,
+          url: link,
+        });
+      } catch {
+        // User canceled share sheet
+      }
+    });
+
+    document.getElementById('syncDisconnectBtn').addEventListener('click', async () => {
+      if (!window.RoutineSync) return;
+      await window.RoutineSync.disconnect();
+      setSyncError('');
+      pendingInviteMode = false;
+      renderSyncChrome();
+      renderSyncDialogUI();
+      showToast('Left shared routine. Your local checkmarks are still saved on this device.', false);
+    });
+
+    document.getElementById('syncSaveBackendBtn').addEventListener('click', () => {
+      if (!window.RoutineSync) return;
+      const url = document.getElementById('syncSupabaseUrlInput').value.trim();
+      const key = document.getElementById('syncSupabaseKeyInput').value.trim();
+      if (!url || !window.RoutineSync.isValidSupabaseUrl(url)) {
+        setSyncError('Please enter a valid Supabase Project URL starting with https://');
+        return;
+      }
+      if (!key) {
+        setSyncError('Please enter your Supabase Publishable / Anon key.');
+        return;
+      }
+      setSyncError('');
+      window.RoutineSync.setCustomBackend(url, key);
+      document.getElementById('syncBackendDetails').open = false;
+      renderSyncDialogUI();
+      showToast('Supabase connection saved on this device!', false);
+    });
+
+    document.getElementById('syncClearBackendBtn').addEventListener('click', () => {
+      if (!window.RoutineSync) return;
+      window.RoutineSync.setCustomBackend('', '');
+      setSyncError('');
+      renderSyncDialogUI();
+      showToast('Cleared local Supabase override.', false);
+    });
   }
 
   // Initialize
   window.addEventListener('DOMContentLoaded', () => {
+    applyColorScheme(activeColorScheme, { persist: false, notify: false });
     attachDialogLightDismissFallback();
+    attachCopyButtons();
     bindEvents();
     setupPWA();
+    initFamilySync();
     renderAll();
+    checkInviteLinkOnLoad();
     setInterval(renderLiveScheduleBanner, 15000);
   });
 })();

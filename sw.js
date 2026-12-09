@@ -1,8 +1,10 @@
-const CACHE_NAME = 'routine-tracker-v6';
+const CACHE_NAME = 'routine-tracker-v12';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
+  './sync-config.js',
+  './sync.js',
   './app.js',
   './manifest.webmanifest',
   './icons/icon.svg',
@@ -37,8 +39,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
+  const matchOpts = event.request.mode === 'navigate' ? { ignoreSearch: true } : undefined;
+
   event.respondWith(
-    caches.match(event.request).then((cached) => {
+    caches.match(event.request, matchOpts).then((cached) => {
       const networkFetch = fetch(event.request)
         .then((response) => {
           if (response && response.status === 200 && response.type === 'basic') {

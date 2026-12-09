@@ -3,6 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="color-scheme" content="light dark" />
+  <script>
+    try {
+      const s = localStorage.getItem('color-scheme');
+      if (s === 'light' || s === 'dark') {
+        document.querySelector('meta[name="color-scheme"]').content = s;
+      }
+    } catch {}
+  </script>
   <meta name="theme-color" content="#FAF7F2" />
   <meta name="description" content="Daily bedtime and school-morning routine checklist with can't-miss reminders for watch, medicine, lunch, and outfit." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -13,6 +22,8 @@
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
   <link rel="stylesheet" href="./styles.css" />
+  <script defer src="./sync-config.js"></script>
+  <script defer src="./sync.js"></script>
   <script defer src="./app.js"></script>
 </head>
 <body>
@@ -103,6 +114,11 @@
             <span>Bath Night</span>
             <span id="bathBadge" class="mini-badge">OFF</span>
           </button>
+          <button type="button" id="openSyncBtn" class="btn btn-soft" data-synced="false">
+            <span aria-hidden="true">👨‍👩‍👧</span>
+            <span>Family Sync</span>
+            <span id="syncBtnBadge" class="mini-badge">OFF</span>
+          </button>
           <button type="button" id="openRemindersBtn" class="btn btn-soft">
             <span aria-hidden="true">🔔</span>
             <span>Reminders</span>
@@ -123,6 +139,24 @@
             <span aria-hidden="true">↺</span>
             <span id="resetBtnLabel">Reset Morning</span>
           </button>
+        </div>
+
+        <div class="extras-theme-row">
+          <span id="themeSwitchLabel" class="extras-section-label">Theme</span>
+          <div class="segmented theme-segmented" role="group" aria-labelledby="themeSwitchLabel">
+            <button type="button" id="themeSystemBtn" class="seg-btn" data-theme-choice="system" aria-pressed="true">
+              <span aria-hidden="true">💻</span>
+              <span id="themeSystemLabel">System</span>
+            </button>
+            <button type="button" id="themeLightBtn" class="seg-btn" data-theme-choice="light" aria-pressed="false">
+              <span aria-hidden="true">☀️</span>
+              <span>Light</span>
+            </button>
+            <button type="button" id="themeDarkBtn" class="seg-btn" data-theme-choice="dark" aria-pressed="false">
+              <span aria-hidden="true">🌙</span>
+              <span>Dark</span>
+            </button>
+          </div>
         </div>
 
         <div class="history-section">
@@ -244,7 +278,7 @@
     </main>
 
     <footer class="app-footer no-print">
-      <p>Saved privately on this device. Works offline once installed to your home screen.</p>
+      <p id="footerSyncStatus">Saved privately on this device. Works offline once installed to your home screen.</p>
     </footer>
   </div>
 
@@ -407,6 +441,206 @@
           <button type="submit" value="cancel" class="btn btn-soft" autofocus>Keep My Edits</button>
           <button type="submit" value="confirm" class="btn btn-danger">Restore Defaults</button>
         </form>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Family Sync Modal Dialog -->
+  <dialog id="syncDialog" closedby="any" aria-labelledby="syncDialogTitle" class="app-dialog">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <div>
+          <h1 id="syncDialogTitle" class="dialog-title">Family Sync</h1>
+          <p class="dialog-subtitle">Share checkmarks live so you can see what each other checked off.</p>
+        </div>
+        <button type="button" id="closeSyncBtn" class="icon-close-btn" aria-label="Close family sync dialog">✕</button>
+      </div>
+
+      <div class="dialog-body sync-body">
+        <div id="syncNotConfiguredNotice" class="sync-notice hidden" role="status">
+          <strong>Supabase setup needed:</strong> Run <code>supabase-schema.sql</code> in your Supabase SQL Editor, then paste your Project URL and Publishable/Anon key into <code>sync-config.js</code> (or enter them under <em>Supabase Connection Settings</em> below to test on this device).
+        </div>
+
+        <div id="syncErrorAlert" class="sync-error hidden" role="alert"></div>
+
+        <!-- Disconnected / Join or Create View -->
+        <div id="syncDisconnectedView" class="sync-section-stack">
+          <div id="syncInviteBanner" class="sync-invite-banner hidden">
+            <span>💌</span>
+            <span>You opened a family invite link! Enter your name below and tap <strong>Join Shared Routine</strong>.</span>
+          </div>
+
+          <div class="sync-card">
+            <div class="field">
+              <label for="syncMemberNameInput" class="field-label">Your Name (shown on items you check off)</label>
+              <input
+                id="syncMemberNameInput"
+                type="text"
+                class="field-input"
+                maxlength="24"
+                placeholder="e.g. Mom or Dad"
+                autocomplete="given-name"
+                autofocus
+              />
+            </div>
+            <div class="quick-name-chips" aria-label="Quick name choices">
+              <button type="button" class="quick-chip-btn" data-quick-name="Mom">Mom</button>
+              <button type="button" class="quick-chip-btn" data-quick-name="Dad">Dad</button>
+            </div>
+          </div>
+
+          <div id="syncJoinCard" class="sync-card">
+            <h2 class="reminder-card-title">Join with a Family Code</h2>
+            <p class="reminder-card-desc">Have a code or link from your partner? Enter it here to connect to the same checklist.</p>
+            <div class="sync-inline-row">
+              <label for="syncJoinCodeInput" class="visually-hidden">Family Code</label>
+              <input
+                id="syncJoinCodeInput"
+                type="text"
+                class="field-input sync-code-input"
+                maxlength="40"
+                placeholder="SUNNY-OTTER-8K4M9Q"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+              />
+              <button type="button" id="syncJoinBtn" class="btn btn-primary">🔗 Join</button>
+            </div>
+          </div>
+
+          <div id="syncCreateCard" class="sync-card reminder-card-highlight">
+            <h2 class="reminder-card-title">Start a New Shared Routine</h2>
+            <p class="reminder-card-desc">Generates a secret Family Code and invite link you can text to your partner. Today's checkmarks will carry over automatically.</p>
+            <div class="reminder-actions-row">
+              <button type="button" id="syncCreateBtn" class="btn btn-primary btn-full">✨ Create Family Code &amp; Link</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Connected View -->
+        <div id="syncConnectedView" class="sync-section-stack hidden">
+          <div class="sync-card">
+            <div class="sync-status-row">
+              <div class="sync-status-left">
+                <span id="syncStatusDot" class="sync-status-dot" aria-hidden="true"></span>
+                <div>
+                  <div id="syncStatusHeading" class="sync-status-heading">Live sync active</div>
+                  <div id="syncStatusSub" class="sync-status-sub">Checkmarks update automatically on both devices.</div>
+                </div>
+              </div>
+              <button type="button" id="syncNowBtn" class="btn btn-soft">↻ Sync</button>
+            </div>
+          </div>
+
+          <div class="sync-card">
+            <label for="syncConnectedNameInput" class="field-label">Your Name</label>
+            <div class="sync-inline-row">
+              <input
+                id="syncConnectedNameInput"
+                type="text"
+                class="field-input"
+                maxlength="24"
+                placeholder="e.g. Mom or Dad"
+                autocomplete="given-name"
+              />
+              <button type="button" id="syncSaveNameBtn" class="btn btn-soft">Save</button>
+            </div>
+          </div>
+
+          <div class="sync-card reminder-card-highlight">
+            <h2 class="reminder-card-title">Invite Your Partner</h2>
+            <p class="reminder-card-desc">Send this link or Family Code to your wife so her phone joins the same checklist.</p>
+
+            <div class="sync-share-group">
+              <label for="syncInviteLinkInput" class="field-label">Invite Link</label>
+              <div class="sync-copy-row">
+                <input id="syncInviteLinkInput" type="text" class="field-input sync-readonly-input" readonly />
+                <span class="copy-wrap">
+                  <button
+                    type="button"
+                    class="btn btn-primary copy-button"
+                    command="--copy"
+                    commandfor="syncInviteLinkInput"
+                    aria-label="Copy invite link"
+                  >
+                    Copy Link
+                  </button>
+                  <span class="copy-tip" role="status"></span>
+                </span>
+              </div>
+            </div>
+
+            <div class="sync-share-group">
+              <span class="field-label">Family Code</span>
+              <div class="sync-copy-row">
+                <code id="syncFamilyCodeValue" class="sync-code-display"></code>
+                <span class="copy-wrap">
+                  <button
+                    type="button"
+                    class="btn btn-soft copy-button"
+                    command="--copy"
+                    commandfor="syncFamilyCodeValue"
+                    aria-label="Copy family code"
+                  >
+                    Copy Code
+                  </button>
+                  <span class="copy-tip" role="status"></span>
+                </span>
+              </div>
+            </div>
+
+            <div class="reminder-actions-row">
+              <button type="button" id="syncNativeShareBtn" class="btn btn-soft btn-full hidden">📤 Share Invite Link…</button>
+            </div>
+            <p id="syncLinkWarning" class="perm-status hidden">
+              Tip: Paste your Supabase URL &amp; key into <code>sync-config.js</code> and deploy so this invite link connects automatically on her phone.
+            </p>
+          </div>
+
+          <div class="sync-disconnect-row">
+            <button type="button" id="syncDisconnectBtn" class="btn btn-danger-soft">Leave Shared Routine</button>
+          </div>
+        </div>
+
+        <!-- Optional Device-Local Supabase Connection Settings -->
+        <details id="syncBackendDetails" class="sync-details">
+          <summary class="sync-details-summary">⚙️ Supabase Connection Settings</summary>
+          <div class="sync-details-body">
+            <p id="syncBackendHint" class="reminder-card-desc">
+              For permanent deployment, put these in <code>sync-config.js</code>. You can also enter them here to connect on this device immediately.
+            </p>
+            <div class="field">
+              <label for="syncSupabaseUrlInput" class="field-label">Supabase Project URL</label>
+              <input
+                id="syncSupabaseUrlInput"
+                type="url"
+                class="field-input"
+                placeholder="https://your-project-ref.supabase.co"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+            <div class="field">
+              <label for="syncSupabaseKeyInput" class="field-label">Publishable / Anon Key</label>
+              <input
+                id="syncSupabaseKeyInput"
+                type="text"
+                class="field-input"
+                placeholder="sb_publishable_... or anon key"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </div>
+            <div class="reminder-actions-row">
+              <button type="button" id="syncSaveBackendBtn" class="btn btn-soft">Save Connection</button>
+              <button type="button" id="syncClearBackendBtn" class="btn btn-danger-soft">Clear Local Override</button>
+            </div>
+          </div>
+        </details>
+      </div>
+
+      <div class="dialog-footer dialog-footer-end">
+        <button type="button" id="doneSyncBtn" class="btn btn-primary">Done</button>
       </div>
     </div>
   </dialog>
