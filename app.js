@@ -2105,9 +2105,27 @@
   // PWA Service Worker & Install Prompt
   function setupPWA() {
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-      navigator.serviceWorker.register('./sw.js').catch((err) => {
-        console.warn('Service worker registration skipped:', err);
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let refreshing = false;
+
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadController || refreshing) return;
+        refreshing = true;
+        window.location.reload();
       });
+
+      navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              reg.update().catch(() => {});
+            }
+          });
+        })
+        .catch((err) => {
+          console.warn('Service worker registration skipped:', err);
+        });
     }
 
     const installBtn = document.getElementById('installAppBtn');
@@ -2389,7 +2407,11 @@
     }
 
     document.getElementById('syncCreateBtn').addEventListener('click', async () => {
-      if (!window.RoutineSync || syncBusy) return;
+      if (!window.RoutineSync) {
+        setSyncError('Sync script is still updating — please close and reopen the app once.');
+        return;
+      }
+      if (syncBusy) return;
       setSyncError('');
       const name = document.getElementById('syncMemberNameInput').value.trim();
       if (!name) {
@@ -2423,7 +2445,11 @@
     });
 
     document.getElementById('syncJoinBtn').addEventListener('click', async () => {
-      if (!window.RoutineSync || syncBusy) return;
+      if (!window.RoutineSync) {
+        setSyncError('Sync script is still updating — please close and reopen the app once.');
+        return;
+      }
+      if (syncBusy) return;
       setSyncError('');
       const name = document.getElementById('syncMemberNameInput').value.trim();
       const code = document.getElementById('syncJoinCodeInput').value.trim();

@@ -208,6 +208,7 @@
       },
       realtime: {
         params: {
+          apikey: cfg.key,
           eventsPerSecond: 10,
         },
       },
@@ -258,6 +259,7 @@
       const channel = client.channel(topic, {
         config: {
           broadcast: { self: false },
+          private: false,
         },
       });
 
