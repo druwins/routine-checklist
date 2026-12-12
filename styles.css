@@ -1565,7 +1565,7 @@ body[data-mode="bedtime"] .mini-mode-switch {
 /* Footer */
 .app-footer {
   margin-top: 0;
-  padding: 1rem max(1rem, env(safe-area-inset-right, 0px)) 1.5rem max(1rem, env(safe-area-inset-left, 0px));
+  padding: 1rem max(1rem, env(safe-area-inset-right, 0px)) max(1.5rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px));
   border-top: 1px solid var(--warm-border);
   text-align: center;
   font-size: 0.8rem;
@@ -1574,6 +1574,42 @@ body[data-mode="bedtime"] .mini-mode-switch {
 
 .app-footer p {
   margin: 0;
+}
+
+.app-footer .footer-copyright {
+  margin-top: 0.45rem;
+  font-size: 0.75rem;
+}
+
+.footer-copyright small {
+  font-size: inherit;
+}
+
+.footer-sep {
+  margin: 0 0.35rem;
+}
+
+/* Noscript Fallback */
+.noscript-card {
+  margin-bottom: 1rem;
+  padding: 1.25rem;
+  border-color: var(--priority-border);
+  background: var(--priority-soft);
+  color: var(--ink);
+}
+
+.noscript-title {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--priority);
+}
+
+.noscript-copy {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  color: var(--ink);
 }
 
 body[data-mode="bedtime"] .app-footer {

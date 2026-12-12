@@ -3,15 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'"
+  />
   <meta name="color-scheme" content="light dark" />
-  <script>
-    try {
-      const s = localStorage.getItem('color-scheme');
-      if (s === 'light' || s === 'dark') {
-        document.querySelector('meta[name="color-scheme"]').content = s;
-      }
-    } catch {}
-  </script>
+  <script src="./theme-init.js?v=15"></script>
   <meta name="theme-color" content="#FAF7F2" />
   <meta name="description" content="Daily bedtime and school-morning routine checklist with can't-miss reminders for watch, medicine, lunch, and outfit." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -19,12 +18,14 @@
   <meta name="apple-mobile-web-app-title" content="Routine" />
   <title>School Routine Tracker</title>
   <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./favicon.ico" sizes="32x32" />
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./icons/favicon-32.png" />
   <link rel="apple-touch-icon" href="./icons/icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=13" />
-  <script defer src="./sync-config.js?v=13"></script>
-  <script defer src="./sync.js?v=13"></script>
-  <script defer src="./app.js?v=13"></script>
+  <link rel="stylesheet" href="./styles.css?v=15" />
+  <script defer src="./sync-config.js?v=15"></script>
+  <script defer src="./sync.js?v=15"></script>
+  <script defer src="./app.js?v=15"></script>
 </head>
 <body>
   <a href="#mainContent" class="skip-link">Skip to routine checklists</a>
@@ -204,6 +205,14 @@
 
     <!-- Main Routines Grid -->
     <main id="mainContent" tabindex="-1">
+      <noscript>
+        <div class="card noscript-card" role="alert">
+          <h2 class="noscript-title">JavaScript is required</h2>
+          <p class="noscript-copy">
+            School Routine Tracker runs locally in your browser to save checklists, reminders, and preferences. Please enable JavaScript and reload this page.
+          </p>
+        </div>
+      </noscript>
       <div id="routinesGrid" class="routines-grid print-grid">
         <!-- Bedtime Routine Card -->
         <section id="bedtimeCard" aria-labelledby="bedtimeHeading" class="card routine-card print-card">
@@ -279,6 +288,11 @@
 
     <footer class="app-footer no-print">
       <p id="footerSyncStatus">Saved privately on this device. Works offline once installed to your home screen.</p>
+      <p class="footer-copyright">
+        <small>&copy; <span id="copyrightYear">2026</span> Brian Amelio. All rights reserved.</small>
+        <span class="footer-sep" aria-hidden="true">·</span>
+        <button type="button" id="openPrivacyBtn" class="footer-link-btn">Privacy</button>
+      </p>
     </footer>
   </div>
 
@@ -641,6 +655,46 @@
 
       <div class="dialog-footer dialog-footer-end">
         <button type="button" id="doneSyncBtn" class="btn btn-primary">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Privacy & Data Notice Modal Dialog -->
+  <dialog id="privacyDialog" closedby="any" aria-labelledby="privacyTitle" class="app-dialog">
+    <div class="dialog-inner">
+      <div class="dialog-header">
+        <div>
+          <h1 id="privacyTitle" class="dialog-title">Privacy &amp; Data</h1>
+          <p class="dialog-subtitle">How School Routine Tracker handles your family's routine data.</p>
+        </div>
+        <button type="button" id="closePrivacyBtn" class="icon-close-btn" aria-label="Close privacy dialog">✕</button>
+      </div>
+
+      <div class="dialog-body reminders-body">
+        <div class="reminder-card">
+          <h2 class="reminder-card-title">Stored on This Device by Default</h2>
+          <p class="reminder-card-desc">
+            Your checklist tasks, optional child's name, theme preference, and 7-day checkmark history are saved locally in your browser's storage (<code>localStorage</code>). Nothing is sent to a server unless you choose to enable Family Sync.
+          </p>
+        </div>
+
+        <div class="reminder-card">
+          <h2 class="reminder-card-title">Optional Family Sync (Supabase)</h2>
+          <p class="reminder-card-desc">
+            If you create or join a shared routine in <strong>Family Sync</strong>, your checklist items, daily checkmarks, chosen display name (e.g., Mom or Dad), and a random device ID are synced via Supabase using your secret Family Code. You can disconnect anytime under <strong>Family Sync → Leave Shared Routine</strong>.
+          </p>
+        </div>
+
+        <div class="reminder-card">
+          <h2 class="reminder-card-title">No Tracking, Ads, or Accounts</h2>
+          <p class="reminder-card-desc">
+            This app uses no analytics scripts, advertising networks, user accounts, or third-party tracking cookies. Calendar exports (<code>.ics</code>) are generated entirely on your device.
+          </p>
+        </div>
+      </div>
+
+      <div class="dialog-footer dialog-footer-end">
+        <button type="button" id="donePrivacyBtn" class="btn btn-primary" autofocus>Done</button>
       </div>
     </div>
   </dialog>

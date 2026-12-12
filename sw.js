@@ -1,13 +1,16 @@
-const CACHE_NAME = 'routine-tracker-v13';
+const CACHE_NAME = 'routine-tracker-v15';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=13',
-  './sync-config.js?v=13',
-  './sync.js?v=13',
-  './app.js?v=13',
+  './theme-init.js?v=15',
+  './styles.css?v=15',
+  './sync-config.js?v=15',
+  './sync.js?v=15',
+  './app.js?v=15',
   './manifest.webmanifest',
+  './favicon.ico',
   './icons/icon.svg',
+  './icons/favicon-32.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',

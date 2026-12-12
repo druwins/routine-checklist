@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'sha256-/aBTl85y2WNSRv5AV2FSP4faGkdtYuifzB5k0u8Yq8w='; style-src 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'"
+  />
+  <meta name="color-scheme" content="light dark" />
+  <title>Page Not Found · School Routine Tracker</title>
+  <link rel="icon" href="./favicon.ico" sizes="32x32" />
+  <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: light-dark(#FAF7F2, #12151E);
+      --surface: light-dark(#FFFFFF, #1A1F2C);
+      --border: light-dark(#EAE3D7, #2E374D);
+      --ink: light-dark(#1E293B, #F1F5F9);
+      --muted: light-dark(#64748B, #A3B1C6);
+      --accent: light-dark(#4338CA, #4F46E5);
+      --accent-hover: light-dark(#3730A3, #4338CA);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-block-size: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 1.5rem;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+    }
+
+    .page-wrap {
+      width: min(100%, 26rem);
+      text-align: center;
+    }
+
+    main {
+      padding: 2rem 1.75rem;
+      border-radius: 1.5rem;
+      border: 1px solid var(--border);
+      background: var(--surface);
+    }
+
+    .icon {
+      font-size: 2.5rem;
+      line-height: 1;
+      margin-bottom: 0.75rem;
+    }
+
+    h1 {
+      margin: 0 0 0.5rem;
+      font-size: 1.4rem;
+      font-weight: 800;
+    }
+
+    p {
+      margin: 0 0 1.5rem;
+      color: var(--muted);
+      font-size: 0.95rem;
+    }
+
+    .home-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-block-size: 44px;
+      padding: 0.65rem 1.25rem;
+      border-radius: 0.875rem;
+      background: var(--accent);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 0.95rem;
+      text-decoration: none;
+    }
+
+    .home-btn:hover {
+      background: var(--accent-hover);
+    }
+
+    .home-btn:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    footer {
+      margin-top: 1.5rem;
+      color: var(--muted);
+      font-size: 0.75rem;
+    }
+  </style>
+</head>
+<body>
+  <div class="page-wrap">
+    <main>
+      <div class="icon" aria-hidden="true">🧭</div>
+      <h1>Page not found</h1>
+      <p>That link doesn't exist in School Routine Tracker. Head back to today's checklist.</p>
+      <a id="homeLink" class="home-btn" href="./">Back to Routine Checklist</a>
+    </main>
+    <footer>
+      <small>&copy; 2026 Brian Amelio. All rights reserved.</small>
+    </footer>
+  </div>
+  <script>try{const s=localStorage.getItem('color-scheme');if(s==='light'||s==='dark')document.querySelector('meta[name="color-scheme"]').content=s}catch{}const l=document.getElementById('homeLink');if(l)l.href=location.pathname.startsWith('/routine-checklist/')?'/routine-checklist/':'/';</script>
+</body>
+</html>

@@ -2361,6 +2361,17 @@
       }
     });
 
+    // Privacy modal
+    const privacyDialog = document.getElementById('privacyDialog');
+    const openPrivacyBtn = document.getElementById('openPrivacyBtn');
+    const closePrivacyBtn = document.getElementById('closePrivacyBtn');
+    const donePrivacyBtn = document.getElementById('donePrivacyBtn');
+    if (privacyDialog && openPrivacyBtn) {
+      openPrivacyBtn.addEventListener('click', () => privacyDialog.showModal());
+      closePrivacyBtn?.addEventListener('click', () => privacyDialog.close());
+      donePrivacyBtn?.addEventListener('click', () => privacyDialog.close());
+    }
+
     // Reminders modal
     document.getElementById('openRemindersBtn').addEventListener('click', openRemindersDialog);
     document.getElementById('closeRemindersBtn').addEventListener('click', () => {
@@ -2573,6 +2584,13 @@
 
   // Initialize
   window.addEventListener('DOMContentLoaded', () => {
+    const copyrightYearEl = document.getElementById('copyrightYear');
+    if (copyrightYearEl) {
+      const startYear = 2026;
+      const currentYear = new Date().getFullYear();
+      copyrightYearEl.textContent = currentYear > startYear ? `${startYear}–${currentYear}` : String(startYear);
+    }
+
     applyColorScheme(activeColorScheme, { persist: false, notify: false });
     attachDialogLightDismissFallback();
     attachCopyButtons();
